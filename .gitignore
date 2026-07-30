@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Scraper outputs
+scraper/output/*.json

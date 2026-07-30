@@ -1,0 +1,4 @@
+node_modules/
+schemes.db
+.env
+*.db

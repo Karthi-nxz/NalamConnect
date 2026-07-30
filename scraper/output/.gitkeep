@@ -1,0 +1,3 @@
+# This directory holds JSON files output by TN scrapers.
+# Files here are consumed by the Node.js TN collector.
+# Do not commit large JSON files — add *.json to .gitignore
