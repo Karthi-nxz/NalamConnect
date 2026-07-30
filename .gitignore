@@ -10,3 +10,12 @@ __pycache__/
 
 # Scraper outputs
 scraper/output/*.json
+
+# Database files
+backend/db/*.sqlite
+backend/db/*.sqlite-journal
+backend/db/*.db
+backend/db/*.db-journal
+
+# Uploads folder
+backend/uploads/
