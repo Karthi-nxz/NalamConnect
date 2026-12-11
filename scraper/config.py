@@ -118,6 +118,20 @@ SOURCES = {
         "enabled": True,
         "priority": 3,
     },
+    "differently_abled": {
+        "name": "Welfare of Differently Abled Persons Dept",
+        "base_url": "https://scd.tn.gov.in",
+        "schemes_url": "https://scd.tn.gov.in/en/schemes",
+        "enabled": True,
+        "priority": 4,
+    },
+    "tn_rights": {
+        "name": "Tamil Nadu Social Protection (TN-RIGHTS)",
+        "base_url": "https://rights.tn.gov.in",
+        "schemes_url": "https://rights.tn.gov.in/schemes",
+        "enabled": True,
+        "priority": 5,
+    },
 }
 
 # ─── Department → TN Sector Mapping ──────────────────────────────────────────
@@ -152,6 +166,8 @@ DEPT_SECTOR_MAP = {
     "pension":              "Social Security",
     "disability":           "Social Security",
     "minority":             "Social Security",
+    "differently abled":    "Social Security",
+    "rights":               "Social Security",
 }
 
 # ─── Standard Documents (Tamil Nadu) ─────────────────────────────────────────

@@ -50,6 +50,9 @@ def get_scraper_registry():
     _try_import("tn_bcmbc",      "scrapers.dept_bc_mbc",           "BCMBCScraper")
     _try_import("tn_adi_dravidar","scrapers.dept_adi_dravidar",    "AdiDravidarScraper")
     _try_import("tn_nega",       "scrapers.tnega_scraper",         "TNEGAScraper")
+    _try_import("rural_dev",     "scrapers.dept_rural_dev",        "RuralDevScraper")
+    _try_import("differently_abled", "scrapers.dept_differently_abled", "DifferentlyAbledScraper")
+    _try_import("tn_rights",     "scrapers.dept_tn_rights",        "TNRightsScraper")
 
     return registry
 

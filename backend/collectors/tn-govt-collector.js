@@ -7,6 +7,7 @@
 const BaseCollector = require("./base-collector");
 const path = require("path");
 const fs   = require("fs");
+const { updateSourceStatus } = require("../db/database");
 
 // Path to Python scraper output directory
 const SCRAPER_OUTPUT_DIR = process.env.SCRAPER_OUTPUT_DIR
@@ -24,7 +25,7 @@ class TNGovtCollector extends BaseCollector {
 
     // ── Read all JSON files from scraper output directory ────────────────────
     if (fs.existsSync(SCRAPER_OUTPUT_DIR)) {
-      const files = fs.readdirSync(SCRAPER_OUTPUT_DIR).filter((f) => f.endsWith(".json"));
+      const files = fs.readdirSync(SCRAPER_OUTPUT_DIR).filter((f) => f.endsWith(".json") && f !== "merged.json");
       this.log(`Found ${files.length} scraper output file(s) in ${SCRAPER_OUTPUT_DIR}`);
 
       for (const file of files) {
@@ -32,15 +33,23 @@ class TNGovtCollector extends BaseCollector {
           const content = fs.readFileSync(path.join(SCRAPER_OUTPUT_DIR, file), "utf8");
           const data    = JSON.parse(content);
           const schemes = data.schemes || [];
+          let sourceAddedCount = 0;
 
           for (const scheme of schemes) {
             const normalized = this.normalizeTNScheme(scheme);
             if (normalized && !seen.has(normalized.scheme_id)) {
               seen.add(normalized.scheme_id);
               allSchemes.push(normalized);
+              sourceAddedCount++;
             }
           }
           this.log(`  ${file}: ${schemes.length} schemes loaded`);
+
+          // Update status and count for this specific source in database
+          const targetSourceId = data.source_id || file.replace(".json", "");
+          if (targetSourceId) {
+            updateSourceStatus(targetSourceId, "ok", schemes.length, null);
+          }
         } catch (err) {
           this.logError(`Failed to read ${file}: ${err.message}`);
         }

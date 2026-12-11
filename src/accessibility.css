@@ -1,0 +1,94 @@
+/* Global Keyboard Focus, Screen Reader Utilities, and Accessibility Mode */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 1000;
+  background: #ff6b00;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 6px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #ff6b00 !important;
+  outline-offset: 2px !important;
+}
+
+/* Accessibility Mode Overrides (Large Fonts, High Contrast Controls, Reduced Motion) */
+html[data-a11y="true"] body {
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+html[data-a11y="true"] main {
+  font-size: 18px !important;
+  line-height: 1.7 !important;
+}
+
+html[data-a11y="true"] main p,
+html[data-a11y="true"] main li,
+html[data-a11y="true"] main label {
+  font-size: 17px !important;
+  line-height: 1.7 !important;
+}
+
+html[data-a11y="true"] main h1 {
+  font-size: 38px !important;
+  line-height: 1.25 !important;
+}
+
+html[data-a11y="true"] main h2 {
+  font-size: 26px !important;
+  line-height: 1.3 !important;
+}
+
+html[data-a11y="true"] main h3,
+html[data-a11y="true"] main h4 {
+  font-size: 21px !important;
+  line-height: 1.35 !important;
+}
+
+html[data-a11y="true"] main button,
+html[data-a11y="true"] main a[href] {
+  min-height: 44px;
+  font-size: 16px !important;
+}
+
+html[data-a11y="true"] main input,
+html[data-a11y="true"] main select,
+html[data-a11y="true"] main textarea {
+  min-height: 48px !important;
+  font-size: 17px !important;
+  padding: 11px 16px !important;
+  border: 2px solid #475569 !important;
+  color: #111827 !important;
+}
+
+html[data-a11y="true"] * {
+  animation: none !important;
+  transition: none !important;
+}

@@ -57,16 +57,18 @@ export const styles = {
   navTabs: {
     display: "flex",
     gap: 4,
+    overflowX: "auto",
   },
   navTab: (active) => ({
     background: active ? "rgba(255,255,255,0.15)" : "transparent",
     border: "none",
     color: active ? "#fff" : "rgba(255,255,255,0.65)",
-    padding: "6px 14px",
+    padding: "6px 12px",
     borderRadius: 6,
     cursor: "pointer",
     fontSize: 13,
     fontWeight: active ? 600 : 400,
+    whiteSpace: "nowrap",
     transition: "all 0.15s",
   }),
   // Page containers

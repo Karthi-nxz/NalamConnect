@@ -110,7 +110,17 @@ function SourceCard({ source }) {
         }} />
         <div>
           <div style={{ fontWeight: 600, fontSize: 14, color: colors.indigo }}>{source.name}</div>
-          <div style={{ fontSize: 11, color: colors.textMuted }}>{source.type === "api" ? "🔌 Official API" : "🌐 Web Scraping"}</div>
+          {source.url && (
+            <a
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: 11, color: colors.saffron, textDecoration: "none", display: "block", marginTop: 2 }}
+            >
+              {source.url} ↗
+            </a>
+          )}
+          <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{source.type === "api" ? "🔌 Official API" : "🌐 Web Scraping"}</div>
         </div>
       </div>
       <div style={{ textAlign: "right" }}>

@@ -3,6 +3,7 @@
  * Integrates directly with the official myScheme search API to fetch latest scheme data.
  */
 const BaseCollector = require("./base-collector");
+const { fetchMySchemeDetail } = require("../services/myscheme-url-resolver");
 
 const MYSCHEME_BASE = "https://www.myscheme.gov.in";
 const MYSCHEME_API_HOST = "api.myscheme.gov.in";
@@ -13,19 +14,34 @@ class MySchemeCollector extends BaseCollector {
   }
 
   async collect() {
-    this.log("Starting collection from myScheme.gov.in API...");
+    this.log("Starting collection from myScheme.gov.in API with pagination...");
     const allSchemes = [];
     const seen = new Set();
 
     try {
-      const apiSchemes = await this.collectViaSearchAPI();
-      for (const s of apiSchemes) {
-        if (!seen.has(s.scheme_id)) {
-          seen.add(s.scheme_id);
-          allSchemes.push(s);
+      // Fetch 3 pages of 100 schemes each to get 300 schemes
+      const pagesToFetch = 3;
+      const pageSize = 100;
+
+      for (let i = 0; i < pagesToFetch; i++) {
+        const from = i * pageSize;
+        this.log(`Fetching schemes ${from + 1} to ${from + pageSize}...`);
+        const apiSchemes = await this.collectViaSearchAPI(from, pageSize);
+        
+        for (const s of apiSchemes) {
+          if (!seen.has(s.scheme_id)) {
+            seen.add(s.scheme_id);
+            allSchemes.push(s);
+          }
+        }
+        
+        // Brief pause between requests to be polite to the API
+        if (i < pagesToFetch - 1) {
+          await this.sleep(1000);
         }
       }
       this.log(`Successfully collected ${allSchemes.length} schemes from myScheme API.`);
+      await this.enrichRegistrationUrls(allSchemes);
     } catch (err) {
       this.logError(`myScheme collection failed: ${err.message}`);
     }
@@ -33,15 +49,40 @@ class MySchemeCollector extends BaseCollector {
     return allSchemes;
   }
 
+  async enrichRegistrationUrls(schemes, concurrency = 10) {
+    let updated = 0;
+    for (let i = 0; i < schemes.length; i += concurrency) {
+      const batch = schemes.slice(i, i + concurrency);
+      await Promise.all(
+        batch.map(async (scheme) => {
+          const slug = scheme.scheme_id.replace(/^myscheme-/, "");
+          if (!slug) return;
+          try {
+            const detail = await fetchMySchemeDetail(slug);
+            if (detail?.application_url) {
+              scheme.application_url = detail.application_url;
+              updated++;
+            }
+            if (detail?.application_process && !scheme.application_process) {
+              scheme.application_process = detail.application_process;
+            }
+          } catch {
+            // Keep default URL if detail fetch fails
+          }
+        })
+      );
+    }
+    this.log(`Enriched direct registration URLs for ${updated}/${schemes.length} myScheme records.`);
+  }
+
   /**
    * Fetches schemes directly from myScheme's Elasticsearch search API.
    * This matches the exact queries made by the myScheme search portal.
    */
-  async collectViaSearchAPI() {
+  async collectViaSearchAPI(from = 0, size = 100) {
     const schemes = [];
-    const pageSize = 100; // Fetch top 100 schemes
     const qParam = JSON.stringify([]);
-    const url = `https://${MYSCHEME_API_HOST}/search/v4/schemes?lang=en&q=${encodeURIComponent(qParam)}&from=0&size=${pageSize}`;
+    const url = `https://${MYSCHEME_API_HOST}/search/v4/schemes?lang=en&q=${encodeURIComponent(qParam)}&from=${from}&size=${size}`;
 
     const response = await this.fetchJson(url, {
       headers: {
@@ -53,7 +94,7 @@ class MySchemeCollector extends BaseCollector {
     });
 
     if (!response || !response.data || !response.data.hits || !response.data.hits.items) {
-      throw new Error("Response was empty or in an unexpected format");
+      throw new Error(`Response for from=${from} was empty or in an unexpected format`);
     }
 
     for (const item of response.data.hits.items) {

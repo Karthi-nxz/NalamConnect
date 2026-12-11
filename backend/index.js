@@ -7,6 +7,7 @@ const path = require("path");
 
 const { initDb } = require("./db/database");
 const { startScheduler } = require("./sync/scheduler");
+const { getOtpRuntimeStatus } = require("./services/otp-service");
 
 const schemesRouter = require("./routes/schemes");
 const syncRouter = require("./routes/sync");
@@ -16,13 +17,21 @@ const chatRouter = require("./routes/chat");
 const profileRouter = require("./routes/profile");
 const voiceRouter = require("./routes/voice");
 const authRouter = require("./routes/auth");
+const centersRouter = require("./routes/centers");
+const calendarRouter = require("./routes/calendar");
+const districtsRouter = require("./routes/districts");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(cors({
-  origin: ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173"],
+  origin: [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:3000",
+  ],
   methods: ["GET", "POST", "PUT", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
@@ -45,6 +54,9 @@ app.use("/api/chat", chatRouter);
 app.use("/api/profile", profileRouter);
 app.use("/api/voice", voiceRouter);
 app.use("/api/auth", authRouter);
+app.use("/api/centers", centersRouter);
+app.use("/api/calendar", calendarRouter);
+app.use("/api/districts", districtsRouter);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 // Health check
@@ -76,12 +88,26 @@ async function start() {
     await initDb();
     console.log("   ✅ Database ready\n");
 
+    // Validate OTP runtime mode safeguard at startup
+    const otpStatus = getOtpRuntimeStatus();
+    if (!otpStatus.allowed) {
+      if (otpStatus.code === "SECURITY_BLOCK_DEV_OTP_IN_PROD") {
+        console.error("❌ [SECURITY] OTP_MODE=development is forbidden when NODE_ENV=production. Development OTP is disabled.");
+      } else {
+        console.warn(`⚠️  [Auth] ${otpStatus.error}`);
+      }
+    }
+
     // Start the HTTP server
     app.listen(PORT, () => {
       console.log(`\n🚀 Nalam Connect Server running on http://localhost:${PORT}`);
       console.log(`   Health: http://localhost:${PORT}/api/health`);
       console.log(`   Schemes: http://localhost:${PORT}/api/schemes`);
-      console.log(`   Sync: http://localhost:${PORT}/api/sync/status\n`);
+      console.log(`   Sync: http://localhost:${PORT}/api/sync/status`);
+      if (otpStatus.allowed) {
+        console.log("   Auth: Development OTP mode active (OTPs printed in this terminal only)");
+      }
+      console.log("");
     });
 
     // Start cron scheduler

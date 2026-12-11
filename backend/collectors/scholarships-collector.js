@@ -35,15 +35,19 @@ class ScholarshipsCollector extends BaseCollector {
             name = text.split(/Guidelines|FAQ|Open Till|Closing Date/i)[0].trim();
           }
 
-          if (name && name.length > 15) {
+          const resolvedUrl = link.startsWith("http")
+            ? link
+            : "https://scholarships.gov.in" + (link.startsWith("/") ? "" : "/") + link;
+
+          const skipUtility = /youtu\.be|youtube\.com|UserManual|nodalofficer|grievance|aishe|udise|KnowYourPayment|seeding|Aadhaar Seva|Check UDID|Registration Form$/i;
+          if (name && name.length > 15 && !skipUtility.test(name) && !skipUtility.test(resolvedUrl)) {
             schemes.push(
               this.normalize({
                 name,
                 ministry: ministry,
                 sector: "Education",
-                official_url: link.startsWith("http")
-                  ? link
-                  : "https://scholarships.gov.in" + (link.startsWith("/") ? "" : "/") + link,
+                official_url: resolvedUrl,
+                application_url: "https://scholarships.gov.in/ApplicationForm/",
               })
             );
           }

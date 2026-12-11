@@ -88,7 +88,7 @@ class BaseCollector {
       required_documents: this.normalizeDocuments(raw.required_documents || raw.documents || []),
       application_process: this.cleanText(raw.application_process || ""),
       official_url: this.validateUrl(raw.official_url || raw.url || ""),
-      application_url: this.validateUrl(raw.application_url || ""),
+      application_url: this.validateUrl(raw.application_url || raw.official_url || raw.url || ""),
       helpline: raw.helpline || null,
       source_portal: this.sourceId,
       is_active: raw.is_active !== undefined ? raw.is_active : 1,

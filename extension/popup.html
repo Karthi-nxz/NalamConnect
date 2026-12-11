@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>NalamConnect AI Auto-Fill</title>
+    <style>
+      body {
+        width: 340px;
+        margin: 0;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: #fafaf8;
+        color: #1a1a1a;
+      }
+      .header {
+        background: #1a3c7a;
+        color: #fff;
+        padding: 12px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .title {
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .sub {
+        font-size: 11px;
+        opacity: 0.8;
+      }
+      .content {
+        padding: 14px 16px;
+      }
+      .btn-primary {
+        width: 100%;
+        background: #ff6b00;
+        color: #fff;
+        border: none;
+        padding: 10px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .btn-secondary {
+        background: #e8eefa;
+        color: #1a3c7a;
+        border: 1px solid #7b96c8;
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 0;
+        border-bottom: 1px solid #e8e6e0;
+        font-size: 12px;
+      }
+      .field-label {
+        color: #5a5a5a;
+        font-weight: 600;
+      }
+      .field-val {
+        color: #1a1a1a;
+        max-width: 150px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .copy-btn {
+        background: #fff;
+        border: 1px solid #d5d2ca;
+        border-radius: 4px;
+        padding: 2px 6px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #1b7a4a;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: #3a3a3a;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div>
+        <div class="title">⚡ NalamConnect AI Auto-Fill</div>
+        <div class="sub" id="syncTime">Checking synced profile…</div>
+      </div>
+    </div>
+
+    <div class="content">
+      <button class="btn-primary" id="fillBtn">⚡ Auto-Fill Active Form</button>
+      <div class="status" id="statusMsg"></div>
+
+      <label class="toggle-row">
+        <input type="checkbox" id="autoFillToggle" checked />
+        <span>Automatically fill forms when opened</span>
+      </label>
+
+      <div class="actions">
+        <button class="btn-secondary" id="refreshBtn" style="flex: 1">↻ Sync Profile</button>
+        <button class="btn-secondary" id="openAppBtn" style="flex: 1">Open App ↗</button>
+      </div>
+
+      <div id="fieldsContainer" style="margin-top: 12px; max-height: 220px; overflow-y: auto"></div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

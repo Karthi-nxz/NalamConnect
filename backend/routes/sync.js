@@ -4,6 +4,7 @@ const path       = require("path");
 const { spawn }  = require("child_process");
 const db         = require("../db/database");
 const { getSyncStatus, runFullSync } = require("../sync/sync-service");
+const { OFFICIAL_PORTAL_SOURCES } = require("../config/portal-sources");
 
 // GET /api/sync/status
 router.get("/status", (req, res) => {
@@ -124,20 +125,14 @@ router.post("/scrape", (req, res) => {
   });
 });
 
-// GET /api/sync/scraper-sources — list available Python scrapers
+// GET /api/sync/scraper-sources — list available official portals & scrapers
 router.get("/scraper-sources", (_req, res) => {
-  const sources = [
-    { id: "tn_govt",        name: "Tamil Nadu Government Portal",        url: "https://www.tn.gov.in" },
-    { id: "tn_esevai",      name: "Tamil Nadu e-Sevai Portal",            url: "https://www.tnesevai.tn.gov.in" },
-    { id: "tn_open_data",   name: "TN Open Government Data Portal",       url: "https://tn.data.gov.in" },
-    { id: "social_welfare", name: "Social Welfare & Women Empowerment",   url: "https://www.socialwelfare.tn.gov.in" },
-    { id: "tn_agri",        name: "Agriculture Department",              url: "https://www.agri.tn.gov.in" },
-    { id: "tn_health",      name: "Health & Family Welfare Dept",         url: "https://www.tnhealth.tn.gov.in" },
-    { id: "tn_school_edu",  name: "School Education Department",          url: "https://www.schooleducation.tn.gov.in" },
-    { id: "tn_bcmbc",       name: "BC, MBC & Minorities Welfare Dept",    url: "https://www.bcmbcmw.tn.gov.in" },
-    { id: "tn_adi_dravidar",name: "Adi Dravidar & Tribal Welfare",         url: "https://www.adwelfare.tn.gov.in" },
-    { id: "tn_nega",        name: "Tamil Nadu e-Governance Agency",        url: "https://www.tnega.tn.gov.in" },
-  ];
+  const sources = OFFICIAL_PORTAL_SOURCES.map((s) => ({
+    id: s.source_id,
+    name: s.name,
+    url: s.url,
+    type: s.type,
+  }));
   res.json({ success: true, data: sources });
 });
 

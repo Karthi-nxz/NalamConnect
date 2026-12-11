@@ -22,10 +22,11 @@ async function apiFetch(path, options = {}) {
 
 // ─── Schemes ──────────────────────────────────────────────────────────────────
 
-export async function fetchSchemes({ sector, search, limit = 50, offset = 0 } = {}) {
+export async function fetchSchemes({ sector, search, source, limit = 100, offset = 0 } = {}) {
   const params = new URLSearchParams();
   if (sector && sector !== "All") params.set("sector", sector);
   if (search) params.set("search", search);
+  if (source && source !== "All") params.set("source", source);
   params.set("limit", limit);
   params.set("offset", offset);
 
@@ -38,11 +39,16 @@ export async function fetchSchemeById(id) {
   return data.data;
 }
 
-export async function matchSchemes(profile, { sector, limit = 50 } = {}) {
+export async function matchSchemes(profile, { sector, search, source, limit = 100 } = {}) {
   const data = await apiFetch("/schemes/match", {
     method: "POST",
-    body: JSON.stringify({ profile, sector, limit }),
+    body: JSON.stringify({ profile, sector, search, source, limit }),
   });
+  return data.data || [];
+}
+
+export async function fetchPortalSources() {
+  const data = await apiFetch("/schemes/sources");
   return data.data || [];
 }
 
@@ -54,6 +60,16 @@ export async function fetchSchemeStats() {
 export async function fetchSectors() {
   const data = await apiFetch("/schemes/sectors");
   return data.data || ["All"];
+}
+
+export async function fetchSearchSuggestions(query = "") {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  const data = await apiFetch(`/schemes/suggest?${params.toString()}`);
+  return {
+    categories: data.categories || [],
+    schemes: data.schemes || [],
+  };
 }
 
 // ─── Sync ─────────────────────────────────────────────────────────────────────

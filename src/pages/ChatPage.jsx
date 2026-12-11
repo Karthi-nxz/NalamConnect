@@ -167,13 +167,30 @@ const LANGUAGES = [
   { code: "English", label: "EN" },
 ];
 
+const VOICE_MODES = [
+  { code: "Auto", label: "Auto / Tanglish" },
+  { code: "English", label: "English" },
+  { code: "தமிழ்", label: "தமிழ்" },
+];
+
+function getSpeechRecognitionCtor() {
+  if (typeof window === "undefined") return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 // ─── Main ChatPage ────────────────────────────────────────────────────────────
 export default function ChatPage({ profile }) {
   const [messages, setMessages] = useState([
     {
       role: "bot",
       timestamp: Date.now(),
-      text: `वणक्कम्! 🙏 I'm your **NalamConnect AI Assistant** for Tamil Nadu Government Welfare Schemes.
+      text: `வணக்கம்! 🙏 I'm your **NalamConnect AI Assistant** for Tamil Nadu Government Welfare Schemes.
 
 I can help you:
 - **Discover** Tamil Nadu welfare schemes you qualify for
@@ -186,17 +203,28 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
   ]);
   const [input, setInput] = useState("");
   const [language, setLanguage] = useState("தமிழ்");
+  const [voiceMode, setVoiceMode] = useState("Auto");
+  // voiceState: "idle" | "listening" | "processing" | "recognized" | "error"
+  const [voiceState, setVoiceState] = useState("idle");
+  const [voiceError, setVoiceError] = useState("");
+  const [interimText, setInterimText] = useState("");
+  const [recordingSec, setRecordingSec] = useState(0);
   const [isStreaming, setIsStreaming] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  
+
   const messagesEndRef = useRef(null);
   const messagesBoxRef = useRef(null);
   const textareaRef = useRef(null);
   const abortRef = useRef(null);
   const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const recognitionRef = useRef(null);
+  const timerRef = useRef(null);
+  const cancelledRef = useRef(false);
+  const speechResultRef = useRef("");
+  const speechInterimRef = useRef("");
+  const speechFallbackUsedRef = useRef(false);
 
   // Auto-scroll to bottom
   const scrollToBottom = useCallback((smooth = true) => {
@@ -220,55 +248,296 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
     textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 120) + "px";
   }, [input]);
 
-  // Voice Recording Handlers
-  const startRecording = async () => {
+  const stopTimersAndStreams = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
+
+  // Cleanup active voice resources on unmount
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      try { recognitionRef.current?.abort(); } catch {}
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+      stopTimersAndStreams();
+    };
+  }, [stopTimersAndStreams]);
+
+  const applyRecognizedText = useCallback((recognized) => {
+    const clean = (recognized || "").trim();
+    if (!clean) {
+      setVoiceState("error");
+      setVoiceError("No speech detected. Please speak clearly into your microphone and try again.");
+      return;
+    }
+    setInput((prev) => {
+      const existing = prev.trim();
+      return existing ? `${existing} ${clean}` : clean;
+    });
+    setVoiceState("recognized");
+    setVoiceError("");
+    setInterimText("");
+    setTimeout(() => textareaRef.current?.focus(), 50);
+  }, []);
+
+  const startMediaRecorder = useCallback(async (modeForStt) => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceState("error");
+      setVoiceError("Audio recording is not supported in this browser. Please use Chrome, Edge, or Firefox, or type your question.");
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
+      if (cancelledRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      mediaStreamRef.current = stream;
       audioChunksRef.current = [];
 
+      const preferredTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+      const supportedMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported?.(t));
+      const mediaRecorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+
       mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
+        if (event.data && event.data.size > 0) {
           audioChunksRef.current.push(event.data);
         }
       };
 
+      mediaRecorder.onerror = () => {
+        stopTimersAndStreams();
+        setVoiceState("error");
+        setVoiceError("Microphone recording error occurred. Please check your microphone and try again.");
+      };
+
       mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        setIsTranscribing(true);
+        stopTimersAndStreams();
+        const blobType = mediaRecorder.mimeType || "audio/webm";
+        const audioBlob = new Blob(audioChunksRef.current, { type: blobType });
+        audioChunksRef.current = [];
+        mediaRecorderRef.current = null;
+
+        if (cancelledRef.current) {
+          setVoiceState("idle");
+          setInterimText("");
+          return;
+        }
+
+        if (!audioBlob.size || audioBlob.size < 250) {
+          setVoiceState("error");
+          setVoiceError("No speech captured. Please hold or speak clearly before stopping.");
+          return;
+        }
+
+        setVoiceState("processing");
+        setVoiceError("");
+        setInterimText("");
+
         try {
-          const text = await transcribeAudio(audioBlob, language);
-          setInput((prev) => (prev ? prev + " " + text : text));
-        } catch (error) {
-          console.error("Transcription failed", error);
-          alert("Failed to transcribe audio. Please try again.");
-        } finally {
-          setIsTranscribing(false);
+          const result = await transcribeAudio(audioBlob, modeForStt);
+          if (result.noSpeech || !result.text) {
+            setVoiceState("error");
+            setVoiceError(result.message || "No speech detected. Please speak clearly and try again.");
+            return;
+          }
+          applyRecognizedText(result.text);
+        } catch (err) {
+          console.error("Transcription failed:", err);
+          setVoiceState("error");
+          setVoiceError(err.message || "Speech recognition failed. Please check your connection and try again.");
         }
       };
 
-      mediaRecorder.start();
-      setIsRecording(true);
+      setRecordingSec(0);
+      setInterimText("");
+      setVoiceError("");
+      setVoiceState("listening");
+      mediaRecorder.start(250);
+      timerRef.current = setInterval(() => {
+        setRecordingSec((s) => s + 1);
+      }, 1000);
     } catch (error) {
-      console.error("Error accessing microphone", error);
-      alert("Microphone access denied or not available.");
+      stopTimersAndStreams();
+      setVoiceState("error");
+      if (error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError") {
+        setVoiceError("Microphone permission denied. Please allow microphone access in your browser settings and try again.");
+      } else if (error?.name === "NotFoundError" || error?.name === "DevicesNotFoundError") {
+        setVoiceError("No microphone detected. Please connect a microphone and try again.");
+      } else {
+        setVoiceError(error?.message || "Unable to access microphone. Please check browser permissions.");
+      }
+    }
+  }, [applyRecognizedText, stopTimersAndStreams]);
+
+  const startWebSpeech = useCallback((SpeechRecognitionCtor, mode) => {
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognitionRef.current = recognition;
+      speechResultRef.current = "";
+      speechInterimRef.current = "";
+      speechFallbackUsedRef.current = false;
+
+      recognition.lang = mode === "தமிழ்" ? "ta-IN" : "en-IN";
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setRecordingSec(0);
+        setInterimText("");
+        setVoiceError("");
+        setVoiceState("listening");
+        timerRef.current = setInterval(() => {
+          setRecordingSec((s) => s + 1);
+        }, 1000);
+      };
+
+      recognition.onresult = (event) => {
+        let finalStr = "";
+        let interimStr = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const piece = event.results[i][0]?.transcript || "";
+          if (event.results[i].isFinal) {
+            finalStr += (finalStr ? " " : "") + piece.trim();
+          } else {
+            interimStr += (interimStr ? " " : "") + piece.trim();
+          }
+        }
+        speechResultRef.current = finalStr;
+        speechInterimRef.current = interimStr;
+        setInterimText([finalStr, interimStr].filter(Boolean).join(" "));
+      };
+
+      recognition.onerror = (event) => {
+        if (cancelledRef.current) return;
+        const code = event?.error;
+        // Fallback seamlessly to MediaRecorder + backend STT if browser Speech API fails on network/service
+        if ((code === "network" || code === "service-not-allowed" || code === "language-not-supported") && !speechFallbackUsedRef.current) {
+          speechFallbackUsedRef.current = true;
+          try { recognition.abort(); } catch {}
+          recognitionRef.current = null;
+          if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+          startMediaRecorder(mode);
+          return;
+        }
+
+        if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+        recognitionRef.current = null;
+
+        if (code === "not-allowed" || code === "permission-denied") {
+          setVoiceState("error");
+          setVoiceError("Microphone permission denied. Please allow microphone access in your browser settings and try again.");
+        } else if (code === "audio-capture") {
+          setVoiceState("error");
+          setVoiceError("No microphone found or microphone is busy. Please check your device.");
+        } else if (code === "no-speech") {
+          const captured = (speechResultRef.current || speechInterimRef.current).trim();
+          if (captured) {
+            applyRecognizedText(captured);
+          } else {
+            setVoiceState("error");
+            setVoiceError("No speech detected. Please speak clearly into your microphone and try again.");
+          }
+        } else if (code !== "aborted") {
+          setVoiceState("error");
+          setVoiceError(`Voice recognition error (${code || "unknown"}). Please try again.`);
+        }
+      };
+
+      recognition.onend = () => {
+        if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+        recognitionRef.current = null;
+        if (speechFallbackUsedRef.current) return;
+
+        if (cancelledRef.current) {
+          setVoiceState("idle");
+          setInterimText("");
+          return;
+        }
+
+        const captured = [speechResultRef.current, speechInterimRef.current].filter(Boolean).join(" ").trim();
+        setVoiceState((currentState) => {
+          if (currentState === "error") return currentState;
+          if (captured) {
+            applyRecognizedText(captured);
+            return "recognized";
+          }
+          setVoiceError("No speech detected. Please speak clearly into your microphone and try again.");
+          return "error";
+        });
+      };
+
+      recognition.start();
+    } catch {
+      startMediaRecorder(mode);
+    }
+  }, [applyRecognizedText, startMediaRecorder]);
+
+  const startRecording = () => {
+    if (isStreaming || voiceState === "listening" || voiceState === "processing") return;
+    cancelledRef.current = false;
+    setVoiceError("");
+    setInterimText("");
+
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    // Auto / Tanglish uses MediaRecorder + backend Gemini STT so mixed Tamil+English is handled natively.
+    // Pure English or Tamil uses Web Speech API when available for live streaming captions, with backend fallback.
+    if (voiceMode !== "Auto" && SpeechRecognitionCtor) {
+      startWebSpeech(SpeechRecognitionCtor, voiceMode);
+    } else {
+      startMediaRecorder(voiceMode);
     }
   };
 
   const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
+    if (voiceState !== "listening") return;
+    cancelledRef.current = false;
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+  };
+
+  const cancelRecording = () => {
+    cancelledRef.current = true;
+    setInterimText("");
+    setVoiceError("");
+    if (recognitionRef.current) {
+      try { recognitionRef.current.abort(); } catch {}
+      recognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+    stopTimersAndStreams();
+    setVoiceState("idle");
   };
 
   const sendMessage = async (text) => {
     const userText = (text || input).trim();
-    if (!userText || isStreaming) return;
+    if (!userText || isStreaming || voiceState === "listening" || voiceState === "processing") return;
 
     setInput("");
+    if (voiceState === "recognized" || voiceState === "error") {
+      setVoiceState("idle");
+      setVoiceError("");
+    }
     const userMsg = { role: "user", text: userText, timestamp: Date.now() };
     const botMsg  = { role: "bot",  text: "",        timestamp: Date.now() };
 
@@ -338,6 +607,14 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
           0%, 100% { opacity: 1; }
           50%       { opacity: 0.5; }
         }
+        @keyframes micPulse {
+          0%   { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+          70%  { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
       `}</style>
 
       <div style={styles.page}>
@@ -350,22 +627,45 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
             </p>
           </div>
 
-          {/* Language pills */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {LANGUAGES.map((l) => (
-              <button
-                key={l.code}
-                title={l.code}
-                onClick={() => setLanguage(l.code)}
-                style={{
-                  padding: "5px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600,
-                  cursor: "pointer", transition: "all 0.15s",
-                  border: `1.5px solid ${language === l.code ? colors.saffron : colors.border}`,
-                  background: language === l.code ? colors.saffronLight : colors.white,
-                  color: language === l.code ? colors.saffron : colors.textSecondary,
-                }}
-              >{l.label}</button>
-            ))}
+          {/* Language & Voice Mode pills */}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <span style={{ fontSize: 11, color: colors.textMuted, marginRight: 2 }}>Reply:</span>
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  title={l.code}
+                  onClick={() => setLanguage(l.code)}
+                  style={{
+                    padding: "5px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600,
+                    cursor: "pointer", transition: "all 0.15s",
+                    border: `1.5px solid ${language === l.code ? colors.saffron : colors.border}`,
+                    background: language === l.code ? colors.saffronLight : colors.white,
+                    color: language === l.code ? colors.saffron : colors.textSecondary,
+                  }}
+                >{l.label}</button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <span style={{ fontSize: 11, color: colors.textMuted, marginRight: 2 }}>🎙 Voice:</span>
+              {VOICE_MODES.map((vm) => (
+                <button
+                  key={vm.code}
+                  type="button"
+                  disabled={voiceState === "listening" || voiceState === "processing"}
+                  onClick={() => setVoiceMode(vm.code)}
+                  style={{
+                    padding: "5px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600,
+                    cursor: (voiceState === "listening" || voiceState === "processing") ? "not-allowed" : "pointer",
+                    transition: "all 0.15s",
+                    border: `1.5px solid ${voiceMode === vm.code ? colors.indigo : colors.border}`,
+                    background: voiceMode === vm.code ? colors.indigoLight : colors.white,
+                    color: voiceMode === vm.code ? colors.indigo : colors.textSecondary,
+                  }}
+                >{vm.label}</button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -448,46 +748,141 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
             >↓</button>
           )}
 
+          {/* Voice status banner */}
+          {voiceState !== "idle" && (
+            <div style={{
+              padding: "8px 16px",
+              borderTop: `1px solid ${colors.border}`,
+              background:
+                voiceState === "error" ? colors.dangerLight :
+                voiceState === "recognized" ? colors.greenLight :
+                voiceState === "listening" ? "#FEF2F2" : colors.indigoLight,
+              color:
+                voiceState === "error" ? colors.danger :
+                voiceState === "recognized" ? colors.green :
+                voiceState === "listening" ? "#B91C1C" : colors.indigo,
+              fontSize: 12,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}>
+              <div style={{ flex: 1 }}>
+                {voiceState === "listening" && (
+                  <span>
+                    🔴 Listening ({voiceMode === "Auto" ? "English / தமிழ் / Tanglish" : voiceMode}) · {formatDuration(recordingSec)}
+                    {interimText ? ` — “${interimText}”` : " — Speak clearly now, click ◼ when done"}
+                  </span>
+                )}
+                {voiceState === "processing" && (
+                  <span>⏳ Converting your speech to text…</span>
+                )}
+                {voiceState === "recognized" && (
+                  <span>✓ Voice recognized. Review or edit your question below, then click Send.</span>
+                )}
+                {voiceState === "error" && (
+                  <span>⚠️ {voiceError}</span>
+                )}
+              </div>
+              {voiceState === "listening" ? (
+                <button
+                  type="button"
+                  onClick={cancelRecording}
+                  style={{
+                    background: "transparent",
+                    border: "1px solid #FCA5A5",
+                    color: "#B91C1C",
+                    borderRadius: 6,
+                    padding: "2px 8px",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+              ) : (voiceState === "recognized" || voiceState === "error") && (
+                <button
+                  type="button"
+                  onClick={() => { setVoiceState("idle"); setVoiceError(""); }}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "inherit",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                  aria-label="Dismiss voice status"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Input area */}
           <div style={chatStyles.inputArea}>
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                if (voiceState === "error") {
+                  setVoiceState("idle");
+                  setVoiceError("");
+                }
+              }}
               onKeyDown={handleKeyDown}
-              placeholder={isStreaming ? "Waiting for response…" : isTranscribing ? "Transcribing audio..." : isRecording ? "கேட்கிறது... | Listening..." : "Ask about Tamil Nadu welfare schemes · தமிழில் கேளுங்கள்…"}
-              disabled={isStreaming || isTranscribing}
+              placeholder={
+                isStreaming ? "Waiting for response…"
+                : voiceState === "processing" ? "Converting speech to text…"
+                : voiceState === "listening" ? "Listening… speak into your microphone"
+                : "Ask about Tamil Nadu welfare schemes · தமிழில் கேளுங்கள்…"
+              }
+              disabled={isStreaming || voiceState === "processing" || voiceState === "listening"}
               rows={1}
               style={{
                 ...chatStyles.textarea,
-                opacity: isStreaming ? 0.6 : 1,
-                cursor: isStreaming ? "not-allowed" : "text",
+                opacity: (isStreaming || voiceState === "processing" || voiceState === "listening") ? 0.6 : 1,
+                cursor: (isStreaming || voiceState === "processing" || voiceState === "listening") ? "not-allowed" : "text",
+                color: colors.textPrimary,
+                background: colors.white,
               }}
             />
             {isStreaming ? (
               <button onClick={stopStreaming} style={chatStyles.stopBtn} title="Stop generating">
                 ◼
               </button>
-            ) : isRecording ? (
-              <button onClick={stopRecording} style={{ ...chatStyles.stopBtn, background: "#EF4444" }} title="Stop recording">
+            ) : voiceState === "listening" ? (
+              <button
+                type="button"
+                onClick={stopRecording}
+                style={{ ...chatStyles.stopBtn, background: "#EF4444", animation: "micPulse 1.3s infinite" }}
+                title="Stop listening and transcribe"
+                aria-label="Stop recording"
+              >
                 ◼
               </button>
-            ) : isTranscribing ? (
-               <div style={{ ...chatStyles.sendBtn, background: colors.indigo, cursor: "wait" }} title="Transcribing">
+            ) : voiceState === "processing" ? (
+               <div style={{ ...chatStyles.sendBtn, background: colors.indigo, cursor: "wait" }} title="Converting speech to text">
                  <div style={{ width: 16, height: 16, border: "2px solid #fff", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
                </div>
             ) : (
               <>
                 <button
+                  type="button"
                   onClick={startRecording}
                   style={{
                     ...chatStyles.sendBtn,
-                    background: "transparent",
-                    color: colors.indigo,
+                    background: voiceState === "error" ? colors.dangerLight : "transparent",
+                    color: voiceState === "error" ? colors.danger : colors.indigo,
                     boxShadow: "none",
-                    border: `1px solid ${colors.indigo}`,
+                    border: `1.5px solid ${voiceState === "error" ? colors.danger : colors.indigo}`,
                   }}
-                  title="Voice input"
+                  title="Voice input (English, தமிழ், or Tanglish)"
+                  aria-label="Start voice input"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
@@ -496,6 +891,7 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
                   </svg>
                 </button>
                 <button
+                type="button"
                 onClick={() => sendMessage()}
                 disabled={!input.trim()}
                 style={{
@@ -504,6 +900,7 @@ ${profile?.name ? `Welcome, **${profile.name}**! ` : ""}What would you like to k
                   cursor: input.trim() ? "pointer" : "not-allowed",
                 }}
                 title="Send message"
+                aria-label="Send message"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <line x1="22" y1="2" x2="11" y2="13" />
@@ -606,7 +1003,10 @@ const chatStyles = {
     lineHeight: 1.5,
     maxHeight: 120,
     overflowY: "auto",
-    transition: "border-color 0.15s",
+    transition: "border-color 0.15s, box-shadow 0.15s",
+    color: colors.textPrimary,
+    background: colors.white,
+    WebkitAppearance: "none",
   },
   sendBtn: {
     width: 42, height: 42, borderRadius: "50%",

@@ -4,7 +4,12 @@
  * Central government collectors (PM Kisan, myScheme, etc.) are disabled.
  */
 const TNGovtCollector    = require("./tn-govt-collector");
+const TNPortalsCollector = require("./tn-portals-collector");
 const TNOpenDataCollector = require("./tn-open-data-collector");
+const MySchemeCollector   = require("./myscheme-collector");
+const PMKisanCollector    = require("./pmkisan-collector");
+const ScholarshipsCollector = require("./scholarships-collector");
+const ApiSetuCollector    = require("./api-setu-collector");
 const { updateSourceStatus } = require("../db/database");
 
 const COLLECTORS = [
@@ -15,10 +20,41 @@ const COLLECTORS = [
     Cls: TNGovtCollector,
   },
   {
+    id: "tn_portals",
+    name: "TN & India Official Welfare Portals (15 Sites)",
+    enabled: process.env.ENABLE_TN_PORTALS_COLLECTOR !== "false",
+    Cls: TNPortalsCollector,
+    skipAggregateStatus: true,
+  },
+  {
     id: "tn_open_data",
     name: "Tamil Nadu Open Data Portal",
     enabled: process.env.ENABLE_TN_OPEN_DATA_COLLECTOR !== "false",
     Cls: TNOpenDataCollector,
+  },
+  {
+    id: "myscheme",
+    name: "myScheme Portal",
+    enabled: process.env.ENABLE_MYSCHEME_COLLECTOR !== "false",
+    Cls: MySchemeCollector,
+  },
+  {
+    id: "pmkisan",
+    name: "PM Kisan Portal",
+    enabled: process.env.ENABLE_PMKISAN_COLLECTOR !== "false",
+    Cls: PMKisanCollector,
+  },
+  {
+    id: "scholarships",
+    name: "National Scholarship Portal",
+    enabled: process.env.ENABLE_SCHOLARSHIPS_COLLECTOR !== "false",
+    Cls: ScholarshipsCollector,
+  },
+  {
+    id: "apisetu",
+    name: "API Setu Portal",
+    enabled: process.env.ENABLE_APISETU_COLLECTOR !== "false",
+    Cls: ApiSetuCollector,
   },
 ];
 
@@ -30,10 +66,10 @@ async function runAllCollectors() {
   const allRaw = [];
   const results = {};
 
-  for (const { id, name, enabled, Cls } of COLLECTORS) {
+  for (const { id, name, enabled, Cls, skipAggregateStatus } of COLLECTORS) {
     if (!enabled) {
       console.log(`[Orchestrator] Skipping ${id} (disabled via env)`);
-      updateSourceStatus(id, "disabled", 0, null);
+      if (!skipAggregateStatus) updateSourceStatus(id, "disabled", 0, null);
       results[id] = { status: "disabled", count: 0 };
       continue;
     }
@@ -49,12 +85,12 @@ async function runAllCollectors() {
       const valid = schemes.filter((s) => s && s.name && s.name.length > 3);
       allRaw.push(...valid);
 
-      updateSourceStatus(id, "ok", valid.length, null);
+      if (!skipAggregateStatus) updateSourceStatus(id, "ok", valid.length, null);
       results[id] = { status: "ok", count: valid.length, elapsed };
       console.log(`[Orchestrator] ✅ ${id}: ${valid.length} schemes in ${elapsed}s\n`);
     } catch (err) {
       const elapsed = ((Date.now() - start) / 1000).toFixed(1);
-      updateSourceStatus(id, "error", 0, err.message);
+      if (!skipAggregateStatus) updateSourceStatus(id, "error", 0, err.message);
       results[id] = { status: "error", count: 0, error: err.message, elapsed };
       console.error(`[Orchestrator] ❌ ${id} failed in ${elapsed}s: ${err.message}\n`);
     }
